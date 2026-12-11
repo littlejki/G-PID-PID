@@ -110,24 +110,7 @@ thead th{font-size:14px;color:var(--mute);font-weight:600}
 </div>
 </section>
 
-<style>
-footer{padding:18px 0 40px;color:var(--mute);font-size:14px}
-footer b{color:var(--ink)}
-footer ul{margin:6px 0 0;padding-inline-start:20px}
-</style>
-<footer class="wrap">
-<b>畫面怎麼看</b>
-<ul>
-<li>藍色（前排）為 G-PID，橘色（後排）為傳統 PID；兩者使用同一組雜訊樣本。</li>
-<li>電線上的光點是送往電網的有功功率，流速與 ΔPf 成正比；右側柱高是輸出功率，白環是參考值 1.0 p.u.。</li>
-<li>變流器左側柱高是控制量 |u|（頻率命令 Δω）：PID 在 t = 0 衝到 7.5，G-PID 只有 0.84。</li>
-<li>變流器上方相量盤：灰色為電網電壓 V，彩色為變流器電壓 E，夾角是功率角 δ（放大 5 倍顯示）。</li>
-<li>控制器：G-PID C(s) = (72s+200)/[s(s+80)]；PID Kp = 2.5、Ki = 5、Kd = 0.05、N = 100。RK4 積分，dt = 1 ms。</li>
-<li>致動器飽和最小只到 ±0.3：干擾是 −0.2 p.u.，飽和若小於 0.2，控制量不夠抵銷干擾，輸出會一路下滑。</li>
-<li>錄影：按「全螢幕」後用電腦內建螢幕錄影（Windows：Win+Alt+R；Mac：Shift+⌘+5）。</li>
-</ul>
-</footer>
-
+ 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script>
