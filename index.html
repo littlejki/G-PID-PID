@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GFM 變流器 3D 模擬</title>
+<meta name="claude:search" content="Gazebo 風格的 3D 互動模擬：兩台電網構成型變流器分別使用 G-PID 與傳統 PID 控制，經耦合電抗送電到電網。畫面上有功率流動粒子、相角相量盤、控制量柱與功率柱，下方即時畫出輸出功率與控制訊號曲線。可調整耦合電抗、雜訊、干擾、前置濾波與致動器飽和，並可旋轉視角、全螢幕錄影。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eceff1,#121518);--panel:light-dark(#ffffff,#1c2024);--ink:light-dark(#15191d,#e6e9ec);--mute:light-dark(#5b6670,#9aa5ae);--line:light-dark(#d5dade,#2c3238);--g:#1c7ed6;--p:#e8590c;--d:#d6336c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(24px,4vw,38px);line-height:1.1;margin:0}
+button,select,input{font:inherit;font-size:16px}
+button,select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--g);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:18px 0 12px}
+header p{margin:6px 0 0;color:var(--mute);font-size:15px}
+</style>
+<header class="wrap">
+<h1>電網構成型變流器 3D 模擬：G-PID vs 傳統 PID</h1>
+<p>Gp(s) = (1/XL)/[s(0.01s+1)]　·　單位步階參考、量測雜訊 σ = 0.005、t = 5 s 輸入端干擾 −0.2 p.u.</p>
+</header>
+
+<style>
+.stage{position:relative;height:min(62vh,640px);min-height:340px;background:#b9bfc5;border-radius:12px;overflow:hidden}
+.stage canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;left:14px;top:12px;pointer-events:none;color:#14181c;text-shadow:0 1px 0 #fff8}
+.hud b{display:block;font-size:clamp(26px,4vw,40px);line-height:1;font-variant-numeric:tabular-nums}
+.hud span{font-size:14px}
+.tag{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.tag i{font-style:normal;font-size:14px;padding:4px 10px;border-radius:6px;color:#fff}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:#14181c;font-size:15px}
+.stage:fullscreen{height:100vh;border-radius:0}
+</style>
+<section class="wrap">
+<div class="stage" id="stage">
+<div class="load" id="load">載入 3D 引擎中…</div>
+<div class="hud"><b id="clock">t = 0.00 s</b><span id="status">按「播放」開始</span></div>
+<div class="tag"><i style="background:var(--g)">前排：G-PID</i><i style="background:var(--p)">後排：傳統 PID</i></div>
+</div>
+</section>
+
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:12px 0}
+.ctl label{display:flex;align-items:center;gap:6px;font-size:15px;min-height:44px}
+.ctl input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
+.ctl input[type=range]{width:150px;accent-color:var(--g)}
+#play{background:var(--g);color:#fff;border-color:var(--g);min-width:96px;font-weight:700}
+.sep{width:1px;height:28px;background:var(--line)}
+.grp{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+output{font-variant-numeric:tabular-nums;min-width:4.5em;display:inline-block}
+</style>
+<section class="wrap">
+<div class="ctl">
+<button id="play">播放</button>
+<button id="reset">重新開始</button>
+<label>速度 <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+<label>顯示 <select id="show"><option value="both">兩者</option><option value="g">只看 G-PID</option><option value="p">只看 PID</option></select></label>
+<span class="sep"></span>
+<div class="grp">
+<button data-view="0">全景</button><button data-view="1">側視</button><button data-view="2">俯視</button><button data-view="3">特寫相量</button>
+<label><input type="checkbox" id="spin"> 自動旋轉</label>
+<button id="fs">全螢幕</button>
+</div>
+</div>
+<div class="ctl" style="padding-top:0">
+<label>耦合電抗 XL <input type="range" id="xl" min="0" max="100" value="50"> <output id="xlv">0.100</output></label>
+<label><input type="checkbox" id="noise" checked> 量測雜訊</label>
+<label><input type="checkbox" id="dist" checked> t = 5 s 干擾</label>
+<label><input type="checkbox" id="pre"> G-PID 前置濾波 F(s)=25/(9s+25)</label>
+<label>致動器飽和 <select id="umax"><option value="0">無</option><option value="1">±1</option><option value="0.5">±0.5</option><option value="0.3">±0.3</option></select></label>
+</div>
+</section>
+
+<style>
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.card h2{font-size:17px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.card h2 select{min-height:36px;font-size:14px;padding:0 8px}
+.card canvas{width:100%;height:230px;display:block}
+</style>
+<section class="wrap charts">
+<div class="card"><h2>輸出功率 ΔPf（量測值）</h2><canvas id="cy"></canvas></div>
+<div class="card"><h2>控制訊號 u = Δω <select id="uz"><option value="full">完整縱軸</option><option value="zoom">放大 −0.5 ~ 1.5</option></select></h2><canvas id="cu"></canvas></div>
+</section>
+
+<style>
+.met{margin:14px auto 0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:center}
+th:first-child,td:first-child{text-align:start}
+thead th{font-size:14px;color:var(--mute);font-weight:600}
+.cg{color:var(--g);font-weight:700}.cp{color:var(--p);font-weight:700}
+.note{color:var(--mute);font-size:14px;margin:8px 0 0}
+@media(max-width:600px){table{font-size:14px}th,td{padding:8px 6px}}
+</style>
+<section class="wrap met">
+<div class="card">
+<h2>時域指標（依目前設定，以無雜訊響應計算）</h2>
+<table><thead><tr><th>控制器</th><th>超越量</th><th>安定時間 (2%)</th><th>控制峰值</th><th>干擾最低點</th></tr></thead>
+<tbody id="mt"></tbody></table>
+<p class="note">標稱設定（XL = 0.1、無前置濾波、無飽和）下應為：G-PID 18.84% / 0.99 s / 0.84 / 0.83；PID 5.47% / 0.79 s / 7.50 / 0.93，與 MATLAB 結果相同。</p>
+</div>
+</section>
+
+<style>
+footer{padding:18px 0 40px;color:var(--mute);font-size:14px}
+footer b{color:var(--ink)}
+footer ul{margin:6px 0 0;padding-inline-start:20px}
+</style>
+<footer class="wrap">
+<b>畫面怎麼看</b>
+<ul>
+<li>藍色（前排）為 G-PID，橘色（後排）為傳統 PID；兩者使用同一組雜訊樣本。</li>
+<li>電線上的光點是送往電網的有功功率，流速與 ΔPf 成正比；右側柱高是輸出功率，白環是參考值 1.0 p.u.。</li>
+<li>變流器左側柱高是控制量 |u|（頻率命令 Δω）：PID 在 t = 0 衝到 7.5，G-PID 只有 0.84。</li>
+<li>變流器上方相量盤：灰色為電網電壓 V，彩色為變流器電壓 E，夾角是功率角 δ（放大 5 倍顯示）。</li>
+<li>控制器：G-PID C(s) = (72s+200)/[s(s+80)]；PID Kp = 2.5、Ki = 5、Kd = 0.05、N = 100。RK4 積分，dt = 1 ms。</li>
+<li>致動器飽和最小只到 ±0.3：干擾是 −0.2 p.u.，飽和若小於 0.2，控制量不夠抵銷干擾，輸出會一路下滑。</li>
+<li>錄影：按「全螢幕」後用電腦內建螢幕錄影（Windows：Win+Alt+R；Mac：Shift+⌘+5）。</li>
+</ul>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const COL={g:'#1c7ed6',p:'#e8590c'};
+const DT=1e-3,TF=10,N=Math.round(TF/DT)+1;
+
+/* ---------- 模擬 ---------- */
+function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function normals(seed){const r=rng(seed),o=new Float64Array(N);for(let i=0;i<N;i+=2){const u=Math.max(r(),1e-12),v=r(),m=Math.sqrt(-2*Math.log(u));o[i]=m*Math.cos(2*Math.PI*v);if(i+1<N)o[i+1]=m*Math.sin(2*Math.PI*v)}return o}
+const NZ=normals(7);
+function simulate(c,o,useNoise){
+  const XL=o.XL,T=0.01,pre=o.pre&&c==='g',um=o.umax;
+  const y=new Float64Array(N),ym=new Float64Array(N),u=new Float64Array(N),dl=new Float64Array(N);
+  let x=[0,0,0,0,0];
+  const f=(s,d,nz,out)=>{
+    const r=pre?s[4]:1,e=r-(s[1]+nz);let v,dc1,dc2;
+    if(c==='g'){v=200*s[2]+72*s[3];dc1=s[3];dc2=-80*s[3]+e}
+    else{v=2.5*e+5*s[2]+5*(e-100*s[3]);dc1=e;dc2=-100*s[3]+e}
+    if(um>0)v=Math.max(-um,Math.min(um,v));
+    out.u=v;return[v+d,(s[0]/XL-s[1])/T,dc1,dc2,(1-s[4])/0.36];
+  };
+  const add=(a,b,h)=>a.map((v,i)=>v+h*b[i]),tmp={};
+  for(let k=0;k<N;k++){
+    const t=k*DT,d=(o.dist&&t>=5)?-0.2:0,nz=useNoise&&o.noise?0.005*NZ[k]:0;
+    const k1=f(x,d,nz,tmp);u[k]=tmp.u;y[k]=x[1];ym[k]=x[1]+nz;dl[k]=x[0];
+    const k2=f(add(x,k1,DT/2),d,nz,{}),k3=f(add(x,k2,DT/2),d,nz,{}),k4=f(add(x,k3,DT),d,nz,{});
+    x=x.map((v,i)=>v+DT/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]));
+  }
+  return{y,ym,u,dl};
+}
+function metrics(s,dist){
+  const k5=dist?Math.round(5/DT):N;let mx=-1e9,last=-1,pk=0,dip=1e9;
+  for(let k=0;k<k5;k++){if(s.y[k]>mx)mx=s.y[k];if(Math.abs(s.y[k]-1)>0.02)last=k;if(Math.abs(s.u[k])>pk)pk=Math.abs(s.u[k])}
+  if(dist)for(let k=k5;k<N;k++)if(s.y[k]<dip)dip=s.y[k];
+  const bad=!isFinite(mx)||mx>50;
+  return{os:bad?NaN:Math.max(0,(mx-1)*100),ts:last<0?0:(last+1)*DT,settled:last+1<k5-1,pk,dip:dist?dip:NaN};
+}
+
+/* ---------- 狀態 ---------- */
+const xlMap=v=>0.02*Math.pow(25,v/100); // 0.02 … 0.5，對數刻度
+let P={},S={},M={},t=0,playing=false,show='both';
+function readP(){return{XL:xlMap(+$('xl').value),noise:$('noise').checked,dist:$('dist').checked,pre:$('pre').checked,umax:+$('umax').value}}
+function recompute(){
+  P=readP();$('xlv').textContent=P.XL.toFixed(3);
+  for(const c of['g','p']){S[c]=simulate(c,P,true);M[c]=metrics(simulate(c,P,false),P.dist)}
+  const fmt=(v,d,u='')=>isFinite(v)?v.toFixed(d)+u:'—';
+  $('mt').innerHTML=['g','p'].map(c=>{const m=M[c];return`<tr><td class="c${c}">${c==='g'?'G-PID':'傳統 PID'}</td><td>${fmt(m.os,2,'%')}</td><td>${m.settled?fmt(m.ts,2,' s'):'> 5 s'}</td><td>${fmt(m.pk,2)}</td><td>${fmt(m.dip,3)}</td></tr>`}).join('');
+  ranges();drawCharts();
+}
+function reset(){t=0;playing=false;$('play').textContent='播放';recompute();updateScene(true)}
+
+/* ---------- 圖表 ---------- */
+let RY,RU;
+function ranges(){
+  let a=0,b=1.3,c=-0.5,d=1;
+  for(const k of['g','p']){for(let i=0;i<N;i+=5){const y=S[k].ym[i],u=S[k].u[i];if(isFinite(y)){a=Math.min(a,y);b=Math.max(b,y)}if(isFinite(u)){c=Math.min(c,u);d=Math.max(d,u)}}}
+  RY=[Math.max(a,-2),Math.min(b*1.05,4)];RU=[Math.max(c*1.1,-12),Math.min(d*1.1,12)];
+}
+function chart(cv,key,range,ref){
+  const r=cv.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+  const cw=Math.round(r.width*dpr),ch=Math.round(r.height*dpr);if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,r.width,r.height);
+  const W=r.width,H=r.height,L=40,R=12,Tp=8,B=24,cs=getComputedStyle(document.body);
+  const ink=cs.color,line=cssCol('--line');
+  const X=s=>L+(W-L-R)*s/TF,Y=v=>Tp+(H-Tp-B)*(1-(v-range[0])/(range[1]-range[0]));
+  g.font='12px system-ui,sans-serif';g.fillStyle=ink;g.strokeStyle=line;g.lineWidth=1;
+  const step=niceStep(range[1]-range[0]);
+  for(let v=Math.ceil(range[0]/step)*step;v<=range[1]+1e-9;v+=step){g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-R,Y(v));g.stroke();g.globalAlpha=.75;g.fillText(+v.toFixed(2),4,Y(v)+4);g.globalAlpha=1}
+  for(let s=0;s<=TF;s+=2){g.globalAlpha=.75;g.fillText(s+' s',X(s)-8,H-6);g.globalAlpha=1}
+  if(ref!=null){g.setLineDash([5,4]);g.strokeStyle=ink;g.globalAlpha=.5;g.beginPath();g.moveTo(L,Y(ref));g.lineTo(W-R,Y(ref));g.stroke();g.setLineDash([]);g.globalAlpha=1}
+  if(P.dist){g.strokeStyle='#d6336c';g.globalAlpha=.6;g.beginPath();g.moveTo(X(5),Tp);g.lineTo(X(5),H-B);g.stroke();g.globalAlpha=1;g.fillStyle=g.strokeStyle;g.fillText('干擾',X(5)+4,Tp+12)}
+  g.save();g.beginPath();g.rect(L,Tp,W-L-R,H-Tp-B);g.clip();
+  const kmax=Math.min(N-1,Math.round(t/DT)),stride=Math.max(1,Math.floor(N/((W-L-R)*2)));
+  for(const c of['p','g']){
+    if(show!=='both'&&show!==c)continue;
+    const a=S[c][key];g.strokeStyle=COL[c];g.lineWidth=key==='ym'&&P.noise?1.4:2.2;g.beginPath();
+    for(let k=0;k<=kmax;k+=stride){const v=Math.max(range[0]-1,Math.min(range[1]+1,a[k]));k?g.lineTo(X(k*DT),Y(v)):g.moveTo(X(0),Y(v))}
+    g.stroke();
+    const v=a[kmax];if(isFinite(v)){g.fillStyle=COL[c];g.beginPath();g.arc(X(kmax*DT),Y(Math.max(range[0],Math.min(range[1],v))),4,0,7);g.fill()}
+  }
+  g.restore();
+  for(const c of['p','g']){
+    if(show!=='both'&&show!==c)continue;
+    const v=S[c][key][kmax];if(!isFinite(v))continue;
+    g.fillStyle=COL[c];g.font='bold 13px system-ui,sans-serif';
+    const lbl=(c==='g'?'G-PID ':'PID ')+v.toFixed(2),yy=Math.max(Tp+12,Math.min(H-B-4,Y(v)+(c==='g'?16:-8)));
+    g.fillText(lbl,Math.min(X(kmax*DT)+8,W-R-90),yy);
+  }
+}
+function cssCol(v){const e=document.createElement('i');e.style.color='var('+v+')';document.body.appendChild(e);const c=getComputedStyle(e).color;e.remove();return c}
+function niceStep(span){const r=span/5,p=Math.pow(10,Math.floor(Math.log10(r))),m=r/p;return(m<1.5?1:m<3?2:m<7?5:10)*p}
+function drawCharts(){
+  chart($('cy'),'ym',RY,1);
+  chart($('cu'),'u',$('uz').value==='zoom'?[-0.5,1.5]:RU,null);
+}
+new ResizeObserver(()=>{if(RY)drawCharts()}).observe($('cy'));
+
+/* ---------- 3D 場景 ---------- */
+let renderer,scene,camera,ctrls,lanes={},distArrows=[],ready=false;
+function label(text,color,w=2.6,h=0.65){
+  const cv=document.createElement('canvas');cv.width=512;cv.height=128;
+  const tex=new THREE.CanvasTexture(cv),sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true}));
+  sp.scale.set(w,h,1);sp.renderOrder=10;
+  sp.set=(s,c)=>{if(sp._s===s)return;sp._s=s;const g=cv.getContext('2d');g.clearRect(0,0,512,128);g.fillStyle='rgba(255,255,255,.88)';roundRect(g,4,14,504,100,18);g.fill();g.fillStyle=c||color;g.font='bold 54px "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(s,256,66);tex.needsUpdate=true};
+  sp.set(text);return sp;
+}
+function roundRect(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+const mat=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6,metalness:.1},o));
+function cyl(r,a,b,m){const v=new THREE.Vector3().subVectors(b,a),L=v.length(),me=new THREE.Mesh(new THREE.CylinderGeometry(r,r,L,12),m);me.position.copy(a).addScaledVector(v,.5);me.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());me.castShadow=true;return me}
+let Helix;
+
+function build(){
+  M4=new THREE.Matrix4();V3=new THREE.Vector3();Q=new THREE.Quaternion();SC=new THREE.Vector3();
+  Helix=class extends THREE.Curve{constructor(x0,L,y,z,r,n){super();Object.assign(this,{x0,L,y,z,r,n})}getPoint(s,o=new THREE.Vector3()){const a=2*Math.PI*this.n*s;return o.set(this.x0+this.L*s,this.y+this.r*Math.sin(a),this.z+this.r*Math.cos(a))}};
+  const st=$('stage');
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.shadowMap.enabled=innerWidth>700;
+  st.prepend(renderer.domElement);
+  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9bfc5);scene.fog=new THREE.Fog(0xb9bfc5,30,70);
+  camera=new THREE.PerspectiveCamera(42,1,0.1,200);
+  ctrls=new THREE.OrbitControls(camera,renderer.domElement);ctrls.enableDamping=true;ctrls.maxPolarAngle=Math.PI*0.495;ctrls.autoRotateSpeed=0.6;
+  scene.add(new THREE.HemisphereLight(0xffffff,0x808890,0.75));
+  const sun=new THREE.DirectionalLight(0xffffff,0.85);sun.position.set(8,18,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+  Object.assign(sun.shadow.camera,{left:-16,right:16,top:12,bottom:-12});sun.shadow.camera.updateProjectionMatrix();scene.add(sun);
+  const ground=new THREE.Mesh(new THREE.PlaneGeometry(120,120),mat(0x9da3a8,{roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+  const grid=new THREE.GridHelper(120,120,0x6f777e,0x878e94);grid.position.y=0.002;scene.add(grid);
+
+  // 電網（共用）
+  const gx=7.2,gm=mat(0x5c6670,{metalness:.5,roughness:.4});
+  for(const z of[-4.2,4.2])for(const x of[gx-0.8,gx+0.8])scene.add(cyl(0.09,new THREE.Vector3(x,0,z),new THREE.Vector3(x,4.6,z),gm));
+  for(const y of[2.0,3.4,4.6])for(const x of[gx-0.8,gx+0.8])scene.add(cyl(0.07,new THREE.Vector3(x,y,-4.2),new THREE.Vector3(x,y,4.2),gm));
+  const bus=new THREE.Mesh(new THREE.BoxGeometry(2.4,1.4,9.6),mat(0x3a4148));bus.position.set(gx+2.2,0.7,0);bus.castShadow=true;scene.add(bus);
+  const gl=label('電網　V∠0°','#20262c',3.4,0.85);gl.position.set(gx+0.5,5.5,0);scene.add(gl);
+
+  for(const c of['g','p'])lanes[c]=lane(c,c==='g'?2.6:-2.6,gx);
+  setView(0);resize();new ResizeObserver(resize).observe(st);
+  $('load').remove();ready=true;updateScene(true);loop();
+}
+function lane(c,z,gx){
+  const col=new THREE.Color(COL[c]),grp=new THREE.Group();scene.add(grp);
+  // 變流器櫃
+  const cab=new THREE.Mesh(new THREE.BoxGeometry(1.8,2.4,1.5),mat(0xe9ecef));cab.position.set(-7,1.2,z);cab.castShadow=true;grp.add(cab);
+  const strip=new THREE.Mesh(new THREE.BoxGeometry(1.82,0.28,1.52),mat(col));strip.position.set(-7,2.15,z);grp.add(strip);
+  const sine=new THREE.Mesh(new THREE.TorusGeometry(0.42,0.04,8,40),mat(0x30363c));sine.position.set(-7,1.15,z+0.76);grp.add(sine);
+  const pts=[];for(let i=0;i<=40;i++){const s=i/40;pts.push(new THREE.Vector3(-7.3+0.6*s,1.15+0.2*Math.sin(2*Math.PI*s),z+0.77))}
+  grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x30363c})));
+  const nm=label(c==='g'?'G-PID 變流器':'傳統 PID 變流器',COL[c],3.2,0.8);nm.position.set(-7,6.3,z);grp.add(nm);
+  // 線路與電感
+  const cu=mat(0xb87333,{metalness:.7,roughness:.35}),wire=mat(0x2c3238,{metalness:.4});
+  grp.add(cyl(0.06,new THREE.Vector3(-6.1,1.6,z),new THREE.Vector3(-4.4,1.6,z),wire));
+  const coil=new THREE.Mesh(new THREE.TubeGeometry(new Helix(-4.4,2.2,1.6,z,0.38,7),300,0.06,8,false),cu);coil.castShadow=true;grp.add(coil);
+  const xl=label('XL','#7a4a1c',1.3,0.55);xl.position.set(-3.3,2.45,z);grp.add(xl);
+  grp.add(cyl(0.06,new THREE.Vector3(-2.2,1.6,z),new THREE.Vector3(gx-0.8,1.6,z),wire));
+  for(const x of[-1.2,1.8])grp.add(cyl(0.05,new THREE.Vector3(x,0,z),new THREE.Vector3(x,1.6,z),mat(0x7d868e)));
+  // 功率粒子
+  const NP=34,pm=new THREE.InstancedMesh(new THREE.SphereGeometry(0.11,12,8),new THREE.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:.7}),NP);grp.add(pm);
+  // 相量盤
+  const dial=new THREE.Group();dial.position.set(-7,4.05,z);grp.add(dial);
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(1.0,48),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.82,side:THREE.DoubleSide}));dial.add(disc);
+  dial.add(new THREE.Mesh(new THREE.RingGeometry(0.98,1.04,48),new THREE.MeshBasicMaterial({color:0x30363c,side:THREE.DoubleSide})));
+  const vA=new THREE.ArrowHelper(new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,0.02),0.9,0x6c757d,0.2,0.12);dial.add(vA);
+  const eA=new THREE.ArrowHelper(new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,0.04),0.9,col,0.22,0.14);dial.add(eA);
+  const dl=label('δ = 0.0°',COL[c],1.9,0.48);dl.position.set(0,-1.35,0.05);dial.add(dl);
+  // 控制量柱
+  const ug=new THREE.CylinderGeometry(0.3,0.3,1,28);ug.translate(0,0.5,0);
+  const uc=new THREE.Mesh(ug,mat(col,{transparent:true,opacity:.85}));uc.position.set(-9.2,0,z);uc.castShadow=true;grp.add(uc);
+  const base=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,0.08,28),mat(0x4a525a));base.position.set(-9.2,0.04,z);grp.add(base);
+  const ul=label('u = 0.00',COL[c],2.1,0.52);grp.add(ul);
+  const ut=label('控制量 |u|','#30363c',1.9,0.46);ut.position.set(-9.2,-0.0+0.35,z+0.9);grp.add(ut);
+  // 輸出功率柱
+  const pc=new THREE.Mesh(ug,mat(col,{transparent:true,opacity:.85}));pc.position.set(4.2,0,z);pc.castShadow=true;grp.add(pc);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.5,0.045,8,40),mat(0xffffff,{emissive:0xffffff,emissiveIntensity:.4}));ring.rotation.x=Math.PI/2;ring.position.set(4.2,2,z);grp.add(ring);
+  const pl=label('Pf = 0.00',COL[c],2.2,0.52);grp.add(pl);
+  // 干擾箭頭
+  const da=new THREE.Group();const cone=new THREE.Mesh(new THREE.ConeGeometry(0.3,0.6,20),mat(0xd6336c,{emissive:0xd6336c,emissiveIntensity:.4}));cone.rotation.x=Math.PI;da.add(cone);
+  const st=cyl(0.08,new THREE.Vector3(0,0.3,0),new THREE.Vector3(0,1.2,0),mat(0xd6336c));da.add(st);
+  const dlab=label('干擾 −0.2','#d6336c',1.9,0.48);dlab.position.set(0,1.6,0);da.add(dlab);
+  da.position.set(-5.6,2.7,z);da.visible=false;grp.add(da);
+  return{grp,pm,NP,eA,dl,uc,ul,pc,pl,da,z,phase:0};
+}
+const VIEWS=[[2,10,19,-1,1.6,0],[0,4,22,-1,2,0],[0,26,0.01,-1,0,0],[-3,5.2,8,-7,3.6,0]];
+function setView(i){const v=VIEWS[i];camera.position.set(v[0],v[1],v[2]);ctrls.target.set(v[3],v[4],v[5]);ctrls.update()}
+function resize(){if(!renderer)return;const st=$('stage'),w=st.clientWidth,h=st.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<600?58:42;camera.updateProjectionMatrix()}
+
+let M4,V3,Q,SC;
+let lastLbl=0;
+function updateScene(force,dts=0){
+  if(!ready)return;
+  const k=Math.min(N-1,Math.round(t/DT)),now=performance.now(),doL=force||now-lastLbl>90;
+  if(doL)lastLbl=now;
+  for(const c of['g','p']){
+    const L=lanes[c],s=S[c],vis=show==='both'||show===c;L.grp.visible=vis;if(!vis)continue;
+    const y=s.y[k],u=s.u[k],d=s.dl[k];
+    // 粒子
+    L.phase=(L.phase+(isFinite(y)?y:0)*0.42*dts)%1;if(L.phase<0)L.phase+=1;
+    const x0=-6.1,x1=6.4,sz=Math.max(0.25,Math.min(1.6,Math.abs(y)));
+    for(let i=0;i<L.NP;i++){const f=(i/L.NP+L.phase)%1,x=x0+(x1-x0)*f;let yy=1.6,zz=L.z;
+      if(x>-4.4&&x<-2.2){const a=2*Math.PI*7*(x+4.4)/2.2;yy+=0.38*Math.sin(a);zz+=0.38*Math.cos(a)}
+      M4.compose(V3.set(x,yy,zz),Q,SC.set(sz,sz,sz));L.pm.setMatrixAt(i,M4)}
+    L.pm.instanceMatrix.needsUpdate=true;
+    // 相量
+    const th=Math.max(-1.5,Math.min(1.5,(isFinite(d)?d:0)*5));L.eA.setDirection(V3.set(Math.cos(th),Math.sin(th),0));
+    // 柱
+    const uh=Math.min(6,Math.abs(isFinite(u)?u:0)*0.6);L.uc.scale.y=Math.max(0.01,uh);L.ul.position.set(-9.2,uh+0.5,L.z);
+    const ph=Math.max(0.01,Math.min(6,(isFinite(y)?y:0)*2));L.pc.scale.y=ph;L.pl.position.set(4.2,Math.max(ph,2)+0.55,L.z);
+    if(doL){L.dl.set('δ = '+(isFinite(d)?(d*180/Math.PI).toFixed(1):'—')+'°');L.ul.set('u = '+(isFinite(u)?u.toFixed(2):'—'));L.pl.set('Pf = '+(isFinite(y)?y.toFixed(2):'—'))}
+    L.da.visible=P.dist&&t>=5;if(L.da.visible)L.da.position.y=2.7+0.15*Math.sin(now/180);
+  }
+}
+
+/* ---------- 迴圈 ---------- */
+let prev=performance.now();
+function loop(){
+  requestAnimationFrame(loop);
+  const now=performance.now(),dt=Math.min(0.05,(now-prev)/1000);prev=now;
+  let dts=0;
+  if(playing){dts=dt*+$('speed').value;t=Math.min(TF,t+dts);if(t>=TF){playing=false;$('play').textContent='播放';$('status').textContent='模擬結束，按「重新開始」再跑一次'}}
+  $('clock').textContent='t = '+t.toFixed(2)+' s';
+  if(playing)$('status').textContent=t<5?'步階追蹤中':(P.dist?'干擾已加入，觀察恢復':'穩態');
+  updateScene(false,dts);if(playing)drawCharts();
+  ctrls.autoRotate=$('spin').checked;ctrls.update();renderer.render(scene,camera);
+}
+
+/* ---------- 事件 ---------- */
+$('play').onclick=()=>{if(t>=TF)t=0;playing=!playing;$('play').textContent=playing?'暫停':'播放';if(!playing)$('status').textContent='已暫停'};
+$('reset').onclick=()=>{reset();$('status').textContent='按「播放」開始'};
+['xl','noise','dist','pre','umax'].forEach(id=>$(id).addEventListener(id==='xl'?'input':'change',()=>{recompute();updateScene(true)}));
+$('show').onchange=e=>{show=e.target.value;drawCharts();updateScene(true)};
+$('uz').onchange=drawCharts;
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(+b.dataset.view));
+$('fs').onclick=()=>{const st=$('stage');try{(document.fullscreenElement?document.exitFullscreen():st.requestFullscreen()).catch(()=>{})}catch(e){}};
+addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();$('play').click()}});
+
+recompute();
+if(window.THREE&&THREE.OrbitControls)build();else $('load').textContent='3D 引擎載入失敗，請重新整理頁面';
+}
+</script>
+</body>
+</html>
