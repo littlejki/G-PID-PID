@@ -20,6 +20,19 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <body>
 
 <style>
+body.rec{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;height:100vh;gap:8px 12px;padding:10px;overflow:hidden}
+body.rec header{display:none}
+body.rec .wrap{max-width:none;padding:0;margin:0}
+body.rec #s-stage{grid-column:1;grid-row:1}body.rec .stage{height:100%;min-height:0}
+body.rec #s-ctl{grid-column:1;grid-row:2}body.rec .ctl{padding:2px 0;gap:4px 8px}
+body.rec .ctl button,body.rec .ctl select{min-height:36px}
+body.rec #s-charts{grid-column:2;grid-row:1;display:flex;flex-direction:column;gap:8px}
+body.rec #s-charts .card{flex:1;display:flex;flex-direction:column;min-height:0;padding:8px 10px}
+body.rec #s-charts canvas{flex:1;height:auto;min-height:0}
+body.rec #s-met{grid-column:2;grid-row:2;margin:0}body.rec #s-met .card{padding:6px 10px}
+body.rec #s-met h2,body.rec #s-met .note{display:none}body.rec #s-met th,body.rec #s-met td{padding:4px 6px;font-size:13px}
+</style>
+<style>
 header{padding:18px 0 12px}
 header p{margin:6px 0 0;color:var(--mute);font-size:15px}
 </style>
@@ -39,7 +52,7 @@ header p{margin:6px 0 0;color:var(--mute);font-size:15px}
 .load{position:absolute;inset:0;display:grid;place-items:center;color:#14181c;font-size:15px}
 .stage:fullscreen{height:100vh;border-radius:0}
 </style>
-<section class="wrap">
+<section class="wrap" id="s-stage">
 <div class="stage" id="stage">
 <div class="load" id="load">載入 3D 引擎中…</div>
 <div class="hud"><b id="clock">t = 0.00 s</b><span id="status">按「播放」開始</span></div>
@@ -57,7 +70,7 @@ header p{margin:6px 0 0;color:var(--mute);font-size:15px}
 .grp{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 output{font-variant-numeric:tabular-nums;min-width:4.5em;display:inline-block}
 </style>
-<section class="wrap">
+<section class="wrap" id="s-ctl">
 <div class="ctl">
 <button id="play">播放</button>
 <button id="reset">重新開始</button>
@@ -67,7 +80,7 @@ output{font-variant-numeric:tabular-nums;min-width:4.5em;display:inline-block}
 <div class="grp">
 <button data-view="0">全景</button><button data-view="1">側視</button><button data-view="2">俯視</button><button data-view="3">特寫相量</button>
 <label><input type="checkbox" id="spin"> 自動旋轉</label>
-<button id="fs">全螢幕</button>
+<button id="fs">全螢幕</button><button id="rec">錄影版面</button>
 </div>
 </div>
 <div class="ctl" style="padding-top:0">
@@ -86,7 +99,7 @@ output{font-variant-numeric:tabular-nums;min-width:4.5em;display:inline-block}
 .card h2 select{min-height:36px;font-size:14px;padding:0 8px}
 .card canvas{width:100%;height:230px;display:block}
 </style>
-<section class="wrap charts">
+<section class="wrap charts" id="s-charts">
 <div class="card"><h2>輸出功率 ΔPf（量測值）</h2><canvas id="cy"></canvas></div>
 <div class="card"><h2>控制訊號 u = Δω <select id="uz"><option value="full">完整縱軸</option><option value="zoom">放大 −0.5 ~ 1.5</option></select></h2><canvas id="cu"></canvas></div>
 </section>
@@ -101,7 +114,7 @@ thead th{font-size:14px;color:var(--mute);font-weight:600}
 .note{color:var(--mute);font-size:14px;margin:8px 0 0}
 @media(max-width:600px){table{font-size:14px}th,td{padding:8px 6px}}
 </style>
-<section class="wrap met">
+<section class="wrap met" id="s-met">
 <div class="card">
 <h2>時域指標（依目前設定，以無雜訊響應計算）</h2>
 <table><thead><tr><th>控制器</th><th>超越量</th><th>安定時間 (2%)</th><th>控制峰值</th><th>干擾最低點</th></tr></thead>
@@ -343,6 +356,9 @@ $('show').onchange=e=>{show=e.target.value;drawCharts();updateScene(true)};
 $('uz').onchange=drawCharts;
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(+b.dataset.view));
 $('fs').onclick=()=>{const st=$('stage');try{(document.fullscreenElement?document.exitFullscreen():st.requestFullscreen()).catch(()=>{})}catch(e){}};
+$('rec').onclick=()=>{const on=document.body.classList.toggle('rec');$('rec').textContent=on?'離開錄影版面':'錄影版面';try{if(on&&!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{});if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}setTimeout(()=>{resize();drawCharts()},300)};
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('rec')){document.body.classList.remove('rec');$('rec').textContent='錄影版面'}setTimeout(()=>{resize();drawCharts()},300)});
+new ResizeObserver(()=>{if(RY)drawCharts()}).observe($('cu'));
 addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();$('play').click()}});
 
 recompute();
