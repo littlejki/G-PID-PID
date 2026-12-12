@@ -171,7 +171,7 @@ function readP(){return{XL:xlMap(+$('xl').value),noise:$('noise').checked,dist:$
 function recompute(){
   P=readP();$('xlv').textContent=P.XL.toFixed(3);
   for(const c of['g','p']){S[c]=simulate(c,P,true);M[c]=metrics(simulate(c,P,false),P.dist)}
-  const fmt=(v,d,u='')=>isFinite(v)?v.toFixed(d)+u:'—';
+  const fz=(v,d)=>{const r=v.toFixed(d);return /^-0\.0*$/.test(r)?r.slice(1):r};const fmt=(v,d,u='')=>isFinite(v)?v.toFixed(d)+u:'—';
   $('mt').innerHTML=['g','p'].map(c=>{const m=M[c];return`<tr><td class="c${c}">${c==='g'?'G-PID':'傳統 PID'}</td><td>${fmt(m.os,2,'%')}</td><td>${m.settled?fmt(m.ts,2,' s'):'> 5 s'}</td><td>${fmt(m.pk,2)}</td><td>${fmt(m.dip,3)}</td></tr>`}).join('');
   ranges();drawCharts();
 }
@@ -210,11 +210,12 @@ function chart(cv,key,range,ref){
     if(show!=='both'&&show!==c)continue;
     const v=S[c][key][kmax];if(!isFinite(v))continue;
     g.fillStyle=COL[c];g.font='bold 13px system-ui,sans-serif';
-    const lbl=(c==='g'?'G-PID ':'PID ')+v.toFixed(2),yy=Math.max(Tp+12,Math.min(H-B-4,Y(v)+(c==='g'?16:-8)));
+    const lbl=(c==='g'?'G-PID ':'PID ')+f2(v),yy=Math.max(Tp+12,Math.min(H-B-4,Y(v)+(c==='g'?16:-8)));
     g.fillText(lbl,Math.min(X(kmax*DT)+8,W-R-90),yy);
   }
 }
 function cssCol(v){const e=document.createElement('i');e.style.color='var('+v+')';document.body.appendChild(e);const c=getComputedStyle(e).color;e.remove();return c}
+function f2(v){const r=v.toFixed(2);return /^-0\.00$/.test(r)?'0.00':r}
 function niceStep(span){const r=span/5,p=Math.pow(10,Math.floor(Math.log10(r))),m=r/p;return(m<1.5?1:m<3?2:m<7?5:10)*p}
 function drawCharts(){
   chart($('cy'),'ym',RY,1);
@@ -293,7 +294,7 @@ function lane(c,z,gx){
   const uc=new THREE.Mesh(ug,mat(col,{transparent:true,opacity:.85}));uc.position.set(-9.2,0,z);uc.castShadow=true;grp.add(uc);
   const base=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,0.08,28),mat(0x4a525a));base.position.set(-9.2,0.04,z);grp.add(base);
   const ul=label('u = 0.00',COL[c],2.1,0.52);grp.add(ul);
-  const ut=label('控制量 |u|','#30363c',1.9,0.46);ut.position.set(-9.2,-0.0+0.35,z+0.9);grp.add(ut);
+  const ut=label('控制量 |u|','#30363c',1.9,0.46);ut.position.set(-9.2,0.3,z+1.05);grp.add(ut);
   // 輸出功率柱
   const pc=new THREE.Mesh(ug,mat(col,{transparent:true,opacity:.85}));pc.position.set(4.2,0,z);pc.castShadow=true;grp.add(pc);
   const ring=new THREE.Mesh(new THREE.TorusGeometry(0.5,0.045,8,40),mat(0xffffff,{emissive:0xffffff,emissiveIntensity:.4}));ring.rotation.x=Math.PI/2;ring.position.set(4.2,2,z);grp.add(ring);
@@ -328,9 +329,9 @@ function updateScene(force,dts=0){
     // 相量
     const th=Math.max(-1.5,Math.min(1.5,(isFinite(d)?d:0)*5));L.eA.setDirection(V3.set(Math.cos(th),Math.sin(th),0));
     // 柱
-    const uh=Math.min(6,Math.abs(isFinite(u)?u:0)*0.6);L.uc.scale.y=Math.max(0.01,uh);L.ul.position.set(-9.2,uh+0.5,L.z);
+    const uh=Math.min(6,Math.abs(isFinite(u)?u:0)*0.6);L.uc.scale.y=Math.max(0.01,uh);L.ul.position.set(-9.2,Math.max(uh,0.9)+0.45,L.z);
     const ph=Math.max(0.01,Math.min(6,(isFinite(y)?y:0)*2));L.pc.scale.y=ph;L.pl.position.set(4.2,Math.max(ph,2)+0.55,L.z);
-    if(doL){L.dl.set('δ = '+(isFinite(d)?(d*180/Math.PI).toFixed(1):'—')+'°');L.ul.set('u = '+(isFinite(u)?u.toFixed(2):'—'));L.pl.set('Pf = '+(isFinite(y)?y.toFixed(2):'—'))}
+    if(doL){L.dl.set('δ = '+(isFinite(d)?(d*180/Math.PI).toFixed(1):'—')+'°');L.ul.set('u = '+(isFinite(u)?f2(u):'—'));L.pl.set('Pf = '+(isFinite(y)?f2(y):'—'))}
     L.da.visible=P.dist&&t>=5;if(L.da.visible)L.da.position.y=2.7+0.15*Math.sin(now/180);
   }
 }
